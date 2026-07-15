@@ -181,7 +181,7 @@ Response / Confirmation
 
 ---
 
-## 🚀 Local Developmen
+## 🚀 Local Development
 
 ```bash
 git clone <repository-url>
