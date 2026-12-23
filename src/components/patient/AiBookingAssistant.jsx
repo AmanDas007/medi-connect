@@ -482,189 +482,109 @@ export default function AiBookingAssistant() {
     razorpay.open()
   }
 
-  
-const callAI = async ({ message, action = 'message', extra = {}, silentUserMessage = false }) => {
-  if (sending || cooldownSeconds > 0) return
+  const callAI = async ({ message, action = 'message', extra = {}, silentUserMessage = false }) => {
+    if (sending || cooldownSeconds > 0) return
 
-  const userText = message?.trim()
+    const userText = message?.trim()
 
-  if (!userText && action === 'message') return
+    if (!userText && action === 'message') return
 
-  setSending(true)
+    setSending(true)
 
-  if (!silentUserMessage && userText) {
-    setMessages(prev => [...prev, { role: 'user', content: userText }])
-  }
-
-  setMessages(prev => [...prev, { role: 'assistant', content: '' }])
-
-  const requestBody = {
-    action,
-    message: userText,
-    context,
-    ...extra,
-  }
-
-  console.groupCollapsed('[AI BOOKING FRONTEND] API Request')
-
-  console.log('Endpoint:', '/api/ai-booking/chat')
-  console.log('Method:', 'POST')
-  console.log('Request body:', requestBody)
-  console.log('Action:', action)
-  console.log('Message:', userText)
-  console.log('Context:', requestBody.context)
-
-  console.groupEnd()
-
-  let receivedText = ''
-
-  try {
-    const res = await fetch('/api/ai-booking/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody),
-    })
-
-    console.groupCollapsed('[AI BOOKING FRONTEND] API Response')
-
-    console.log('HTTP Status:', res.status)
-    console.log('Status Text:', res.statusText)
-    console.log('Response OK:', res.ok)
-    console.log('Content-Type:', res.headers.get('Content-Type'))
-    console.log('Retry-After:', res.headers.get('Retry-After'))
-    console.log('Rate Limit:', res.headers.get('X-RateLimit-Limit'))
-    console.log('Rate Limit Remaining:', res.headers.get('X-RateLimit-Remaining'))
-
-    console.groupEnd()
-
-    if (res.status === 429) {
-      const retryAfter = Number(res.headers.get('Retry-After') || 60)
-      startCooldown(retryAfter)
-
-      console.warn('[AI BOOKING] Rate limit exceeded:', retryAfter)
+    if (!silentUserMessage && userText) {
+      setMessages(prev => [...prev, { role: 'user', content: userText }])
     }
 
-    if (!res.body) {
-      throw new Error('No response stream')
-    }
+    setMessages(prev => [...prev, { role: 'assistant', content: '' }])
 
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
+    try {
+      const res = await fetch('/api/ai-booking/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action,
+          message: userText,
+          context,
+          ...extra,
+        }),
+      })
 
-    let buffer = ''
-
-    while (true) {
-      const { done, value } = await reader.read()
-
-      if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
-
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-
-      for (const line of lines) {
-        if (!line.trim()) continue
-
-        const event = JSON.parse(line)
-
-        console.log('[AI BOOKING] Backend event received:', event)
-
-        if (event.type === 'token') {
-          receivedText += event.text
-
-          updateLastAssistant(msg => ({
-            ...msg,
-            content: msg.content + event.text,
-          }))
-        }
-
-        if (event.type === 'context') {
-          console.log('[AI BOOKING] Context received:', event.patch)
-
-          setContext(prev => ({
-            ...prev,
-            ...event.patch,
-          }))
-        }
-
-        if (event.type === 'options') {
-          console.log('[AI BOOKING] Options received:', event)
-
-          updateLastAssistant(msg => ({
-            ...msg,
-            options: event,
-          }))
-        }
-
-        if (event.type === 'auth_required') {
-          updateLastAssistant(msg => ({
-            ...msg,
-            options: {
-              kind: 'auth',
-            },
-          }))
-        }
-
-        if (event.type === 'error') {
-          console.error('[AI BOOKING] Backend stream error:', event)
-
-          updateLastAssistant(msg => ({
-            ...msg,
-            content: msg.content || event.message,
-          }))
-        }
-
-        if (event.type === 'done') {
-          console.log('[AI BOOKING] Stream completed')
-        }
-      }
-    }
-
-    // Process any remaining buffered event.
-    if (buffer.trim()) {
-      const event = JSON.parse(buffer)
-
-      console.log('[AI BOOKING] Final buffered event:', event)
-
-      if (event.type === 'token') {
-        receivedText += event.text
-
-        updateLastAssistant(msg => ({
-          ...msg,
-          content: msg.content + event.text,
-        }))
+      if (res.status === 429) {
+        const retryAfter = Number(res.headers.get('Retry-After') || 60)
+        startCooldown(retryAfter)
       }
 
-      if (event.type === 'error') {
-        console.error('[AI BOOKING] Backend stream error:', event)
-
-        updateLastAssistant(msg => ({
-          ...msg,
-          content: msg.content || event.message,
-        }))
+      if (!res.body) {
+        throw new Error('No response stream')
       }
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+
+      let buffer = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+
+        if (done) break
+
+        buffer += decoder.decode(value, { stream: true })
+
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+
+        for (const line of lines) {
+          if (!line.trim()) continue
+
+          const event = JSON.parse(line)
+
+          if (event.type === 'token') {
+            updateLastAssistant(msg => ({
+              ...msg,
+              content: msg.content + event.text,
+            }))
+          }
+
+          if (event.type === 'context') {
+            setContext(prev => ({
+              ...prev,
+              ...event.patch,
+            }))
+          }
+
+          if (event.type === 'options') {
+            updateLastAssistant(msg => ({
+              ...msg,
+              options: event,
+            }))
+          }
+
+          if (event.type === 'auth_required') {
+            updateLastAssistant(msg => ({
+              ...msg,
+              options: {
+                kind: 'auth',
+              },
+            }))
+          }
+
+          if (event.type === 'error') {
+            updateLastAssistant(msg => ({
+              ...msg,
+              content: msg.content || event.message,
+            }))
+          }
+        }
+      }
+    } catch {
+      updateLastAssistant(msg => ({
+        ...msg,
+        content: msg.content || 'Something went wrong. Please try again.',
+      }))
+    } finally {
+      setSending(false)
     }
-
-    console.groupCollapsed('[AI BOOKING FRONTEND] Final Result')
-
-    console.log('HTTP Status:', res.status)
-    console.log('Final Assistant Message:', receivedText)
-
-    console.groupEnd()
-
-  } catch (error) {
-    console.error('[AI BOOKING FRONTEND] Request failed:', error)
-
-    updateLastAssistant(msg => ({
-      ...msg,
-      content: msg.content || 'Something went wrong. Please try again.',
-    }))
-  } finally {
-    setSending(false)
   }
-}
-
 
   const handleSend = e => {
     e.preventDefault()
