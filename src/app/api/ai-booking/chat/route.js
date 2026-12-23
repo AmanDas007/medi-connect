@@ -327,7 +327,7 @@ Rules:
     }
   }
 }
- 
+  
 
 function getRuleBasedSpecialization(symptoms) {
   const text = symptoms.toLowerCase();
