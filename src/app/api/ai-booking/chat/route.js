@@ -221,25 +221,36 @@ async function streamGroqText(send, prompt, fallbackText) {
   }
 }
 
+
 async function detectUserIntent(message) {
-  const text = message.trim();
+  const text = message.trim()
+
+  console.log('[AI BOOKING] Intent detection started:', {
+    message: text,
+  })
 
   if (/^(hi|hii|hello|hey|yo|ok|okay|thanks|thank you)$/i.test(text)) {
+    console.log('[AI BOOKING] Intent detected by greeting rule')
+
     return {
       intent: "not_symptom",
       reply:
         "Please describe your symptoms or health concern, and I will suggest a suitable specialization.",
-    };
+    }
   }
 
   if (!groq) {
+    console.error('[AI BOOKING] Groq client is not initialized')
+
     return {
       intent: "symptom",
       reply: "",
-    };
+    }
   }
 
   try {
+    console.log('[AI BOOKING] Sending intent request to Groq...')
+
     const completion = await groq.chat.completions.create({
       model: process.env.GROQ_MODEL || "llama-3.3-70b-versatile",
       temperature: 0,
@@ -269,32 +280,54 @@ Rules:
           content: text,
         },
       ],
-    });
+    })
 
-    const raw = completion.choices?.[0]?.message?.content || "{}";
-    const parsed = safeJsonParse(raw, {});
+    console.log('[AI BOOKING] Groq intent response received:', {
+      model: completion.model,
+      finishReason: completion.choices?.[0]?.finish_reason,
+      rawResponse: completion.choices?.[0]?.message?.content,
+    })
+
+    const raw = completion.choices?.[0]?.message?.content || "{}"
+    const parsed = safeJsonParse(raw, {})
+
+    console.log('[AI BOOKING] Parsed intent:', parsed)
 
     if (parsed.intent !== "symptom") {
+      console.warn('[AI BOOKING] Message classified as NOT_SYMPTOM')
+
       return {
         intent: "not_symptom",
         reply:
           parsed.reply ||
           "Please describe your symptoms or health concern, and I will suggest a suitable specialization.",
-      };
+      }
     }
+
+    console.log('[AI BOOKING] Message classified as SYMPTOM')
 
     return {
       intent: "symptom",
       reply: "",
-    };
-  } catch {
+    }
+
+  } catch (error) {
+    console.error('[AI BOOKING] Groq intent detection failed:', {
+      name: error.name,
+      message: error.message,
+      status: error.status,
+      code: error.code,
+      stack: error.stack,
+    })
+
     return {
       intent: "not_symptom",
       reply:
         "Please describe your symptoms or health concern, and I will suggest a suitable specialization.",
-    };
+    }
   }
 }
+
 
 function getRuleBasedSpecialization(symptoms) {
   const text = symptoms.toLowerCase();
@@ -328,10 +361,13 @@ function getRuleBasedSpecialization(symptoms) {
 }
 
 async function classifySymptoms(symptoms) {
-  const ruleBased = getRuleBasedSpecialization(symptoms);
+  console.log('[AI BOOKING] Symptom classification started')
+
+  const ruleBased = getRuleBasedSpecialization(symptoms)
 
   if (ruleBased) {
-    return ruleBased;
+    console.log('[AI BOOKING] Rule-based classification:', ruleBased)
+    return ruleBased
   }
 
   if (!groq) {
@@ -381,6 +417,11 @@ Safety:
       ],
     });
 
+    console.log('[AI BOOKING] Groq symptom classification response:', {
+      model: completion.model,
+      response: completion.choices?.[0]?.message?.content,
+    })
+
     const raw = completion.choices?.[0]?.message?.content || "{}";
     const parsed = safeJsonParse(raw, {});
 
@@ -396,7 +437,13 @@ Safety:
       emergencyWarning: parsed.emergencyWarning || "",
     };
   } catch (error) {
-    console.error("Symptom classification error:", error);
+    console.error('[AI BOOKING] Symptom classification error:', {
+      name: error.name,
+      message: error.message,
+      status: error.status,
+      code: error.code,
+      stack: error.stack,
+    })
 
     return {
       specialization: "General Physician",
@@ -630,15 +677,57 @@ async function getAvailableDatesForDoctor(doctor) {
 }
 
 export async function POST(req) {
-  const rateLimit = await checkAiRateLimit(req);
+  console.log('\n========== AI BOOKING REQUEST STARTED ==========')
+
+  console.log('[AI BOOKING] Incoming request:', {
+    method: req.method,
+    url: req.url,
+    timestamp: new Date().toISOString(),
+  })
+
+  console.log('[AI BOOKING] Environment checks:', {
+    GROQ_API_KEY: Boolean(process.env.GROQ_API_KEY),
+    GROQ_MODEL: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    UPSTASH_REDIS_REST_URL: Boolean(process.env.UPSTASH_REDIS_REST_URL),
+    UPSTASH_REDIS_REST_TOKEN: Boolean(process.env.UPSTASH_REDIS_REST_TOKEN),
+    REDIS_NAMESPACE: process.env.REDIS_NAMESPACE || 'not set',
+  })
+
+  console.log('[AI BOOKING] Checking Redis rate limit...')
+
+  const rateLimit = await checkAiRateLimit(req)
+
+  console.log('[AI BOOKING] Rate limit result:', rateLimit)
 
   if (!rateLimit.allowed) {
-    return createRateLimitResponse(rateLimit);
+    console.warn('[AI BOOKING] Request blocked due to rate limit')
+
+    return createRateLimitResponse(rateLimit)
   }
 
-  await connectDB();
+  console.log('[AI BOOKING] Connecting to MongoDB...')
 
-  const body = await req.json();
+  try {
+    await connectDB()
+    console.log('[AI BOOKING] MongoDB connected successfully')
+  } catch (error) {
+    console.error('[AI BOOKING] MongoDB connection failed:', {
+      name: error.name,
+      message: error.message,
+      stack: error.stack,
+    })
+
+    throw error
+  }
+
+  const body = await req.json()
+
+  console.log('[AI BOOKING] Request body received:', {
+    action: body.action || 'message',
+    message: body.message,
+    hasContext: Boolean(body.context),
+    hasLocation: Boolean(body.location),
+  })
 
   const action = body.action || "message";
   const message = body.message?.toString().trim() || "";
