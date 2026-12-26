@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import PatientSidebar from '@/components/patient/PatientSidebar'
+import DoctorSearchBar from '@/components/patient/DoctorSearchBar'
 
 const DOCTORS_PER_PAGE = 9
 
@@ -104,6 +105,19 @@ function DoctorCard({ doctor }) {
           </div>
         </div>
 
+        {doctor.matchedSymptoms?.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {doctor.matchedSymptoms.map(symptom => (
+              <span
+                key={symptom}
+                className="badge bg-primary-50 text-primary-700 capitalize"
+              >
+                {symptom}
+              </span>
+            ))}
+          </div>
+        )}
+
         <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">
           <p className="text-xs text-slate-400 truncate pr-3">
             {doctor.clinic?.address || 'Clinic address'}
@@ -189,6 +203,11 @@ export default function PatientDashboardPage() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
+  const [searchMode, setSearchMode] = useState('hybrid')
+  const [minFee, setMinFee] = useState('')
+  const [maxFee, setMaxFee] = useState('')
+  const [minRating, setMinRating] = useState('')
+  const [searchMeta, setSearchMeta] = useState(null)
   const [page, setPage] = useState(1)
 
   const [doctors, setDoctors] = useState([])
@@ -231,13 +250,26 @@ export default function PatientDashboardPage() {
         const params = new URLSearchParams({
           page: String(page),
           limit: String(DOCTORS_PER_PAGE),
+          mode: searchMode,
         })
 
         if (debouncedQuery) {
-          params.set('search', debouncedQuery)
+          params.set('q', debouncedQuery)
         }
 
-        const res = await fetch(`/api/doctors?${params.toString()}`, {
+        if (minFee !== '') {
+          params.set('minFee', minFee)
+        }
+
+        if (maxFee !== '') {
+          params.set('maxFee', maxFee)
+        }
+
+        if (minRating !== '') {
+          params.set('minRating', minRating)
+        }
+
+        const res = await fetch(`/api/doctors/search?${params.toString()}`, {
           method: 'GET',
           cache: 'no-store',
         })
@@ -247,6 +279,7 @@ export default function PatientDashboardPage() {
         if (!res.ok) {
           setDoctorsError(data.message || 'Failed to fetch doctors.')
           setDoctors([])
+          setSearchMeta(null)
           setPagination({
             page: 1,
             limit: DOCTORS_PER_PAGE,
@@ -259,6 +292,12 @@ export default function PatientDashboardPage() {
         }
 
         setDoctors(data.doctors || [])
+        setSearchMeta({
+          mode: data.mode,
+          query: data.query,
+          tookMs: data.tookMs,
+          source: data.source,
+        })
 
         setPagination(data.pagination || {
           page,
@@ -278,6 +317,7 @@ export default function PatientDashboardPage() {
       } catch (error) {
         setDoctorsError('Something went wrong while fetching doctors.')
         setDoctors([])
+        setSearchMeta(null)
         setPagination({
           page: 1,
           limit: DOCTORS_PER_PAGE,
@@ -292,7 +332,7 @@ export default function PatientDashboardPage() {
     }
 
     fetchDoctors()
-  }, [page, debouncedQuery])
+  }, [page, debouncedQuery, searchMode, minFee, maxFee, minRating])
 
   useEffect(() => {
     const fetchMe = async () => {
@@ -483,28 +523,41 @@ export default function PatientDashboardPage() {
             </section>
           )}
 
-          <div className="mt-6 bg-white rounded-2xl border border-slate-100 shadow-card p-3">
-            <div className="flex items-center gap-3">
-              <span className="text-slate-400 pl-3 text-2xl">⌕</span>
-              <input
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder="Search by doctor name, specialization, city, clinic..."
-                className="flex-1 py-3 text-sm outline-none text-slate-700 placeholder:text-slate-400"
-              />
-              {query && (
-                <button
-                  onClick={() => {
-                    setQuery('')
-                    setPage(1)
-                  }}
-                  className="text-xs text-slate-400 hover:text-slate-600 px-3"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
+          <DoctorSearchBar
+            query={query}
+            onQueryChange={setQuery}
+            mode={searchMode}
+            onModeChange={newMode => {
+              setPage(1)
+              setSearchMode(newMode)
+            }}
+            minFee={minFee}
+            maxFee={maxFee}
+            minRating={minRating}
+            onMinFeeChange={val => {
+              setPage(1)
+              setMinFee(val)
+            }}
+            onMaxFeeChange={val => {
+              setPage(1)
+              setMaxFee(val)
+            }}
+            onMinRatingChange={val => {
+              setPage(1)
+              setMinRating(val)
+            }}
+            onResetFilters={() => {
+              setPage(1)
+              setMinFee('')
+              setMaxFee('')
+              setMinRating('')
+            }}
+            onImmediateSearch={val => {
+              setPage(1)
+              setDebouncedQuery((val ?? query).trim())
+            }}
+            searchMeta={searchMeta}
+          />
 
           <div className="mt-8 flex items-end justify-between gap-4">
             <div>
